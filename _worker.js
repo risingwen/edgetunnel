@@ -9,6 +9,10 @@ let 优选列表 = [];
 let NAT64前缀 = "2a02:898:146:64::";
 let DOH地址 = "1.1.1.1";
 let 反代IP = "proxyip.cmliussss.net";
+let 地区白名单 = ["JP", "SG", "KR", "US"];
+let 每地区最大节点数 = 3;
+let 总节点上限 = 12;
+let 排除关键词 = ["HK", "HKG"];
 
 // 关键词拆分(防检测)
 const 威图锐拆分 = ["v2", "ray"];
@@ -29,6 +33,10 @@ export default {
     DOH地址 = env.DOH ?? DOH地址;
     反代IP = env.PROXY_IP ?? 反代IP;
     伪装网页 = env.FAKE_WEB;
+    地区白名单 = 解析字符串列表(env.REGION_ALLOWLIST, ["JP", "SG", "KR", "US"]);
+    每地区最大节点数 = 解析正整数(env.MAX_NODES_PER_REGION, 3);
+    总节点上限 = 解析正整数(env.MAX_TOTAL_NODES, 12);
+    排除关键词 = 解析字符串列表(env.EXCLUDE_KEYWORDS, ["HK", "HKG"]);
 
     const url = new URL(访问请求.url);
     const 读取我的请求标头 = 访问请求.headers.get("Upgrade");
@@ -315,7 +323,7 @@ async function 获取优选列表() {
         .filter((line) => line);
 
       if (原始列表.length > 0) {
-        return 原始列表;
+        return 过滤优选列表(原始列表);
       }
     }
     catch {
@@ -334,6 +342,50 @@ function 处理优选列表(优选列表, hostName) {
     const 地址 = 拆分地址端口.join(":");
     return { 地址, 端口, 节点名字 };
   });
+}
+
+function 解析字符串列表(value, fallback = []) {
+  if (typeof value !== "string" || !value.trim()) return [...fallback];
+  return value
+    .split(/[\n,|]/)
+    .map((item) => item.trim().toUpperCase())
+    .filter(Boolean);
+}
+
+function 解析正整数(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function 提取节点标签(rawLine = "") {
+  const remark = rawLine.split("#")[1] || "";
+  const normalized = remark.toUpperCase();
+  return normalized.split(/[^A-Z0-9]+/).filter(Boolean);
+}
+
+function 过滤优选列表(rawList = []) {
+  const allowlist = new Set(地区白名单);
+  const excludeSet = new Set(排除关键词);
+  const regionCounters = new Map();
+  const filtered = [];
+
+  for (const item of rawList) {
+    const tags = 提取节点标签(item);
+    if (tags.some((tag) => excludeSet.has(tag))) continue;
+
+    const matchedRegion = tags.find((tag) => allowlist.has(tag));
+    if (!matchedRegion) continue;
+
+    const currentCount = regionCounters.get(matchedRegion) || 0;
+    if (currentCount >= 每地区最大节点数) continue;
+
+    filtered.push(item);
+    regionCounters.set(matchedRegion, currentCount + 1);
+
+    if (filtered.length >= 总节点上限) break;
+  }
+
+  return filtered.length > 0 ? filtered : rawList.slice(0, 总节点上限);
 }
 
 // 订阅页面

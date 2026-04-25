@@ -29,6 +29,10 @@ Edge Tunnel 是一个基于 Cloudflare Pages 的免费代理解决方案, 配置
 |-|-|-|
 | SUB_PATH | `订阅路径` | 域名/`订阅路径` |
 | TXT_URL | `https://raw.domain.com/CFST.txt` | 优选 IP 列表, 格式：`地址:端口#节点名称`, 端口默认 `443` |
+| REGION_ALLOWLIST | `JP,SG,KR,US` | 地区白名单，按节点备注中的标签筛选，支持逗号或换行分隔 |
+| MAX_NODES_PER_REGION | `3` | 每个地区最多保留的节点数 |
+| MAX_TOTAL_NODES | `12` | 最终订阅中最多保留的总节点数 |
+| EXCLUDE_KEYWORDS | `HK,HKG` | 节点备注命中这些关键词时直接排除，默认去掉 HK |
 | NAT64 | `2a02:898:146:64::/96` | NAT64 前缀 |
 | DOH | `1.1.1.1` | DOH地址 |
 | PROXY_IP | `proxyip.cmliussss.net` | 反代地址和端口, 端口不填默认 `443` |
