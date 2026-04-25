@@ -352,6 +352,7 @@ export default {
 								完整优选IP = 完整优选IP.concat(优选生成器IP数组);
 								其他节点LINK += 优选生成器其他节点;
 							}
+							完整优选IP = 按地区筛选优选IP(完整优选IP, config_JSON.优选订阅生成?.筛选配置);
 							const ECHLINK参数 = config_JSON.ECH ? `&ech=${encodeURIComponent((config_JSON.ECHConfig.SNI ? config_JSON.ECHConfig.SNI + '+' : '') + config_JSON.ECHConfig.DNS)}` : '';
 							const isLoonOrSurge = ua.includes('loon') || ua.includes('surge');
 							const { type: 传输协议, 路径字段名, 域名字段名 } = 获取传输协议配置(config_JSON);
@@ -3617,6 +3618,19 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 				随机数量: 16,
 				指定端口: -1,
 			},
+			筛选配置: {
+				启用: true,
+				地区白名单: ['JP', 'SG', 'KR', 'US'],
+				地区别名: {
+					JP: ['JP', 'JPN', 'NRT', 'HND', 'KIX', 'OSA', 'TYO'],
+					SG: ['SG', 'SGP', 'SIN'],
+					KR: ['KR', 'KOR', 'ICN', 'GMP', 'SEL'],
+					US: ['US', 'USA', 'LAX', 'SJC', 'SEA', 'JFK', 'ORD', 'IAD', 'DFW', 'PDX', 'PHX', 'LAS', 'DEN'],
+				},
+				每地区最大节点数: 3,
+				总节点上限: 12,
+				排除关键词: ['HK', 'HKG'],
+			},
 			SUB: null,
 			SUBNAME: "edge" + "tunnel",
 			SUBUpdateTime: 3, // 订阅更新时间（小时）
@@ -3698,6 +3712,12 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 
 	if (!config_JSON.gRPC模式) config_JSON.gRPC模式 = 'gun';
 	if (!config_JSON.SS) config_JSON.SS = { 加密方式: "aes-128-gcm", TLS: false };
+	if (!config_JSON.优选订阅生成.筛选配置) config_JSON.优选订阅生成.筛选配置 = 默认配置JSON.优选订阅生成.筛选配置;
+	if (!config_JSON.优选订阅生成.筛选配置.地区别名) config_JSON.优选订阅生成.筛选配置.地区别名 = 默认配置JSON.优选订阅生成.筛选配置.地区别名;
+	if (env.REGION_ALLOWLIST) config_JSON.优选订阅生成.筛选配置.地区白名单 = await 整理成数组(env.REGION_ALLOWLIST).then(items => items.map(item => item.trim().toUpperCase()).filter(Boolean));
+	if (env.EXCLUDE_KEYWORDS) config_JSON.优选订阅生成.筛选配置.排除关键词 = await 整理成数组(env.EXCLUDE_KEYWORDS).then(items => items.map(item => item.trim().toUpperCase()).filter(Boolean));
+	if (env.MAX_NODES_PER_REGION) config_JSON.优选订阅生成.筛选配置.每地区最大节点数 = Number.parseInt(env.MAX_NODES_PER_REGION, 10) > 0 ? Number.parseInt(env.MAX_NODES_PER_REGION, 10) : config_JSON.优选订阅生成.筛选配置.每地区最大节点数;
+	if (env.MAX_TOTAL_NODES) config_JSON.优选订阅生成.筛选配置.总节点上限 = Number.parseInt(env.MAX_TOTAL_NODES, 10) > 0 ? Number.parseInt(env.MAX_TOTAL_NODES, 10) : config_JSON.优选订阅生成.筛选配置.总节点上限;
 
 	if (!config_JSON.反代.路径模板?.[_p]) {
 		config_JSON.反代.路径模板 = {
@@ -3837,6 +3857,49 @@ async function 整理成数组(内容) {
 	if (替换后的内容.charAt(替换后的内容.length - 1) == ',') 替换后的内容 = 替换后的内容.slice(0, 替换后的内容.length - 1);
 	const 地址数组 = 替换后的内容.split(',');
 	return 地址数组;
+}
+
+function 解析筛选标签(原始地址 = '') {
+	const 备注 = 原始地址.includes('#') ? decodeURIComponent(原始地址.split('#').slice(1).join('#')) : '';
+	return 备注.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+}
+
+function 按地区筛选优选IP(优选IP列表 = [], 筛选配置 = {}) {
+	if (!Array.isArray(优选IP列表) || 优选IP列表.length === 0) return [];
+	if (!筛选配置 || 筛选配置.启用 === false) return [...new Set(优选IP列表)];
+
+	const 地区白名单 = Array.isArray(筛选配置.地区白名单) ? 筛选配置.地区白名单.map(item => String(item).trim().toUpperCase()).filter(Boolean) : [];
+	const 排除关键词 = new Set(Array.isArray(筛选配置.排除关键词) ? 筛选配置.排除关键词.map(item => String(item).trim().toUpperCase()).filter(Boolean) : []);
+	const 地区别名配置 = 筛选配置.地区别名 && typeof 筛选配置.地区别名 === 'object' ? 筛选配置.地区别名 : {};
+	const 地区别名映射 = new Map(地区白名单.map(地区 => [地区, new Set((Array.isArray(地区别名配置[地区]) ? 地区别名配置[地区] : [地区]).map(item => String(item).trim().toUpperCase()).filter(Boolean))]));
+	const 每地区最大节点数 = Number.isFinite(Number(筛选配置.每地区最大节点数)) && Number(筛选配置.每地区最大节点数) > 0 ? Number(筛选配置.每地区最大节点数) : 3;
+	const 总节点上限 = Number.isFinite(Number(筛选配置.总节点上限)) && Number(筛选配置.总节点上限) > 0 ? Number(筛选配置.总节点上限) : 12;
+	const 地区计数 = new Map();
+	const 去重后列表 = [...new Set(优选IP列表)];
+	const 结果 = [];
+
+	for (const 原始地址 of 去重后列表) {
+		const 标签 = 解析筛选标签(原始地址);
+		if (标签.some(tag => 排除关键词.has(tag))) continue;
+
+		let 命中地区 = null;
+		for (const [地区, 别名集合] of 地区别名映射.entries()) {
+			if (标签.some(tag => 别名集合.has(tag))) {
+				命中地区 = 地区;
+				break;
+			}
+		}
+
+		if (!命中地区) continue;
+		const 当前数量 = 地区计数.get(命中地区) || 0;
+		if (当前数量 >= 每地区最大节点数) continue;
+
+		结果.push(原始地址);
+		地区计数.set(命中地区, 当前数量 + 1);
+		if (结果.length >= 总节点上限) break;
+	}
+
+	return 结果.length > 0 ? 结果 : 去重后列表.slice(0, 总节点上限);
 }
 
 async function 获取优选订阅生成器数据(优选订阅生成器HOST) {
